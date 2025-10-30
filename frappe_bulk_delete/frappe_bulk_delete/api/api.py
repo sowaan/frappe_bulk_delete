@@ -30,6 +30,27 @@ def deep_delete_doctype_records(target_doctype, names):
     if not escaped_names:
         frappe.msgprint("No valid document names found.")
         return
+    # --- Validate only Draft (docstatus = 0) records can be deleted ---
+    if frappe.db.has_column(target_doctype, "docstatus"):
+        invalid_docs = frappe.db.sql(
+            """
+            SELECT name 
+            FROM `tab{doctype}`
+            WHERE name IN ({names})
+            AND docstatus != 0
+            """.format(
+                doctype=target_doctype.replace("`", ""),  # sanitize table name
+                names=", ".join([frappe.db.escape(n) for n in names])
+            ),
+            as_dict=True
+        )
+
+        if invalid_docs:
+            invalid_names = ", ".join(d.name for d in invalid_docs)
+            frappe.throw(
+                f"Cannot delete the following {target_doctype}(s) because they are not in Draft status: {invalid_names}",
+                frappe.ValidationError
+            )
 
     name_list_str = ", ".join(escaped_names)
     where_name_clause = f"IN ({name_list_str})"
@@ -76,7 +97,7 @@ def deep_delete_doctype_records(target_doctype, names):
         
         frappe.db.commit()
 
-        return f"✅ Successfully deep deleted {len(escaped_names)} {target_doctype} document(s)."
+        return f"Successfully deep deleted {len(escaped_names)} {target_doctype} document(s)."
 
     except Exception as e:
         frappe.db.rollback()
